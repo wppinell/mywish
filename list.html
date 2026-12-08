@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>A MyWish list</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { transition: background .2s; }
+  .cover { height: 170px; border-radius: 20px; background: var(--card) center/cover no-repeat; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 54px; }
+  .title { display: flex; gap: 12px; align-items: center; margin: 16px 0 4px; }
+  .avatar { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; flex: none; }
+  .title h1 { font-size: 26px; margin: 0; }
+  .sub { color: var(--muted); font-size: 15px; }
+  .date { display: inline-block; margin-top: 10px; padding: 4px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 14px; }
+  .desc { margin: 12px 0 0; }
+  .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-top: 22px; }
+  .item { background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+  .item .pic { aspect-ratio: 1; background: var(--bg) center/cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 44px; }
+  .item .body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .item .name { font-weight: 600; line-height: 1.3; }
+  .item .price { font-weight: 700; color: var(--accent); }
+  .item .meta { color: var(--muted); font-size: 14px; }
+  .item .note { font-size: 14px; }
+  .item .go { margin-top: auto; padding-top: 8px; }
+  .btn { display: inline-block; padding: 10px 16px; border-radius: 999px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; font-size: 15px; text-align: center; border: 0; }
+  .btn.ghost { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
+  .item .go .btn { display: block; }
+  .rank { position: absolute; top: 10px; left: 10px; background: #e8b931; color: #3b2a00; font-weight: 800; font-size: 13px; padding: 3px 9px; border-radius: 999px; }
+  .got { position: absolute; top: 10px; right: 10px; background: var(--card); border: 1px solid var(--line); font-size: 12px; padding: 3px 9px; border-radius: 999px; color: var(--muted); }
+  .item.purchased { opacity: .6; }
+  .appbar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+  .center { text-align: center; padding: 60px 0; color: var(--muted); }
+  .total { margin-top: 18px; color: var(--muted); font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+<header><a class="brand" href="./">MyWish</a><nav><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav></header>
+<div id="app"><p class="center">Loading the list…</p></div>
+<footer>Made with MyWish · <a href="./">Get the app</a> · <a href="privacy.html">Privacy</a></footer>
+</main>
+
+<script>
+// A shared MyWish list. The link's code (?t=...) is the only key: without it, nothing can be seen.
+const SUPABASE = "https://vynzqoxrlduxsybsrido.supabase.co";
+const KEY = "sb_publishable_lFg8wvD7EpFn4XrVabBQ5w_ETK74xM0"; // public key, safe to include in a web page
+const ICONS = { Home: "🏠", Fashion: "👗", Beauty: "💄", Tech: "🎧", Travel: "✈️" };
+
+const app = document.getElementById("app");
+const token = (new URLSearchParams(location.search).get("t") || "").toLowerCase();
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+}
+const money = v => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: Number(v) % 1 ? 2 : 0 }).format(Number(v) || 0);
+const safeURL = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } };
+const hex = h => /^#[0-9a-f]{6}$/i.test(h || "") ? h : null;
+
+// Thumbnails are small (about 30 KB) and cached by the browser for a year.
+async function thumb(path, node) {
+  if (!path) return;
+  try {
+    const r = await fetch(`${SUPABASE}/storage/v1/object/authenticated/photos/${path.split("/").map(encodeURIComponent).join("/")}`,
+                          { headers: { apikey: KEY }, cache: "force-cache" });
+    if (!r.ok) return;
+    node.style.backgroundImage = `url(${URL.createObjectURL(await r.blob())})`;
+    node.textContent = "";
+  } catch {}
+}
+
+function lightOrDark(bg) {
+  const n = parseInt(bg.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "light" : "dark";
+}
+
+function show(data) {
+  const { list, owner, items } = data;
+  document.title = `${list.name} · MyWish`;
+
+  // The list's own colors.
+  const bg = hex(list.background_hex), accent = hex(list.color_hex);
+  const root = document.documentElement.style;
+  if (bg) {
+    root.setProperty("--bg", bg);
+    const dark = lightOrDark(bg) === "dark";
+    root.setProperty("--ink", dark ? "#f6f1ee" : "#2b2320");
+    root.setProperty("--muted", dark ? "#c9beb8" : "#7a6d68");
+    root.setProperty("--card", dark ? "rgba(255,255,255,.08)" : "rgba(255,255,255,.75)");
+    root.setProperty("--line", dark ? "rgba(255,255,255,.14)" : "rgba(0,0,0,.08)");
+  }
+  if (accent) root.setProperty("--accent", accent);
+
+  const cover = el("div", { class: "cover" }, ICONS.Home);
+  cover.textContent = "🎁";
+  thumb(list.cover_thumb, cover);
+
+  const who = owner?.name || "Someone";
+  const initials = who.split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+  const avatar = el("div", { class: "avatar", style: `background:${hex(owner?.color_hex) || "#c8553d"}` }, initials);
+
+  let dateLine = null;
+  if (list.event_date) {
+    const d = new Date(list.event_date + "T00:00:00");
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = Math.round((d - today) / 86400000);
+    const when = days < 0 ? "passed" : days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`;
+    dateLine = el("span", { class: "date" }, `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} · ${when}`);
+  }
+
+  const cards = items.map(it => {
+    const pic = el("div", { class: "pic" }, ICONS[it.category] || "🎁");
+    thumb(it.thumb, pic);
+    const url = safeURL(it.product_url);
+    const specs = [it.size && `Size ${it.size}`, it.color_name].filter(Boolean).join(" · ");
+    return el("div", { class: "item" + (it.purchased ? " purchased" : "") },
+      it.rank ? el("span", { class: "rank" }, `#${it.rank}`) : null,
+      it.purchased ? el("span", { class: "got" }, "Got it") : null,
+      pic,
+      el("div", { class: "body" },
+        el("div", { class: "name" }, it.title || "Untitled"),
+        el("div", { class: "price" }, money(it.price)),
+        el("div", { class: "meta" }, [it.store, specs].filter(Boolean).join(" · ")),
+        it.notes ? el("div", { class: "note" }, it.notes) : null,
+        url ? el("div", { class: "go" }, el("a", { class: "btn", href: url, target: "_blank", rel: "noopener noreferrer nofollow" }, "View at store")) : null
+      ));
+  });
+
+  const total = items.filter(i => !i.purchased).reduce((s, i) => s + Number(i.price || 0), 0);
+
+  app.replaceChildren(
+    cover,
+    el("div", { class: "title" }, avatar,
+      el("div", {}, el("h1", {}, list.name), el("div", { class: "sub" }, `by ${who}${owner?.handle ? " (@" + owner.handle + ")" : ""} · ${items.length} item${items.length === 1 ? "" : "s"}`))),
+    dateLine,
+    list.description ? el("p", { class: "desc" }, list.description) : null,
+    el("div", { class: "appbar" },
+      el("a", { class: "btn", href: `mywish://list/${token}` }, "Open in the MyWish app"),
+      el("a", { class: "btn ghost", href: "./" }, "Get MyWish")),
+    items.length ? el("div", { class: "items" }, cards) : el("p", { class: "center" }, "Nothing on this list yet."),
+    items.length ? el("p", { class: "total" }, `${money(total)} in all`) : null
+  );
+}
+
+async function load() {
+  if (!/^[a-z0-9]{16,40}$/.test(token)) {
+    app.replaceChildren(el("p", { class: "center" }, "This link isn't complete. Ask for the link again."));
+    return;
+  }
+  try {
+    const r = await fetch(`${SUPABASE}/rest/v1/rpc/shared_list`, {
+      method: "POST",
+      headers: { apikey: KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_token: token })
+    });
+    const data = r.ok ? await r.json() : null;
+    if (!data) {
+      app.replaceChildren(el("p", { class: "center" }, "This list isn't available. It may have been deleted, or the link changed."));
+      return;
+    }
+    show(data);
+  } catch {
+    app.replaceChildren(el("p", { class: "center" }, "Couldn't load the list. Check your connection and try again."));
+  }
+}
+load();
+</script>
+</body>
+</html>
