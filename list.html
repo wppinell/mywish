@@ -34,6 +34,16 @@
   .appbar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
   .center { text-align: center; padding: 60px 0; color: var(--muted); }
   .total { margin-top: 18px; color: var(--muted); font-size: 15px; }
+  .shop { margin-top: 18px; padding: 14px 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .shop p { margin: 0; flex: 1 1 220px; font-size: 15px; }
+  .shop .btn { padding: 8px 14px; font-size: 14px; }
+  .linkish { background: none; border: 0; color: var(--muted); font-size: 14px; text-decoration: underline; cursor: pointer; padding: 4px; }
+  .item.taken { opacity: .55; }
+  .taken-tag { position: absolute; top: 10px; right: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+  .mine { font-size: 14px; font-weight: 600; color: var(--accent); }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .btn:disabled { opacity: .5; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2b2320; color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 15px; max-width: 90vw; z-index: 9; }
 </style>
 </head>
 <body>
@@ -52,6 +62,63 @@ const ICONS = { Home: "🏠", Fashion: "👗", Beauty: "💄", Tech: "🎧", Tra
 const app = document.getElementById("app");
 const token = (new URLSearchParams(location.search).get("t") || "").toLowerCase();
 
+// Reservations. Visitors without the app get a private random key kept in this browser;
+// the server stores only its hash, so only this browser can undo its own reservations.
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
+};
+function browserKey() {
+  let k = store.get("mywish.key");
+  if (!/^[A-Za-z0-9]{24,64}$/.test(k || "")) {
+    const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    k = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => abc[b % abc.length]).join("");
+    store.set("mywish.key", k);
+  }
+  return k;
+}
+// The list's owner shouldn't see surprises, so what's taken stays hidden until the visitor says they're shopping.
+const modeKey = `mywish.mode.${token}`;
+let current = null;
+
+function toast(msg) {
+  document.querySelector(".toast")?.remove();
+  const t = el("div", { class: "toast", role: "status" }, msg);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 3500);
+}
+
+async function rpc(name, args) {
+  const r = await fetch(`${SUPABASE}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: { apikey: KEY, "Content-Type": "application/json" },
+    body: JSON.stringify(args)
+  });
+  const text = await r.text();
+  const body = text ? JSON.parse(text) : null;
+  if (!r.ok) throw new Error(body?.message || "Something went wrong. Try again.");
+  return body;
+}
+
+async function act(button, name, args) {
+  button.disabled = true;
+  try {
+    await rpc(name, { p_token: token, p_key: browserKey(), ...args });
+    await load(true);
+  } catch (e) {
+    toast(e.message);
+    await load(true);
+  }
+}
+
+function reserve(button, item) {
+  let name = store.get("mywish.name") || "";
+  name = (prompt("Your name, so others know this one is taken:", name) || "").trim().slice(0, 60);
+  if (!name) return;
+  store.set("mywish.name", name);
+  act(button, "reserve_item", { p_item: item.id, p_name: name });
+}
+
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -65,14 +132,19 @@ const money = v => new Intl.NumberFormat("en-US", { style: "currency", currency:
 const safeURL = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } };
 const hex = h => /^#[0-9a-f]{6}$/i.test(h || "") ? h : null;
 
-// Thumbnails are small (about 30 KB) and cached by the browser for a year.
+// Thumbnails are small (about 30 KB), cached by the browser, and fetched once per visit.
+const thumbs = new Map();
 async function thumb(path, node) {
   if (!path) return;
   try {
-    const r = await fetch(`${SUPABASE}/storage/v1/object/authenticated/photos/${path.split("/").map(encodeURIComponent).join("/")}`,
-                          { headers: { apikey: KEY }, cache: "force-cache" });
-    if (!r.ok) return;
-    node.style.backgroundImage = `url(${URL.createObjectURL(await r.blob())})`;
+    if (!thumbs.has(path)) thumbs.set(path, (async () => {
+      const r = await fetch(`${SUPABASE}/storage/v1/object/authenticated/photos/${path.split("/").map(encodeURIComponent).join("/")}`,
+                            { headers: { apikey: KEY }, cache: "force-cache" });
+      return r.ok ? URL.createObjectURL(await r.blob()) : null;
+    })());
+    const url = await thumbs.get(path);
+    if (!url) return;
+    node.style.backgroundImage = `url(${url})`;
     node.textContent = "";
   } catch {}
 }
@@ -116,23 +188,65 @@ function show(data) {
     dateLine = el("span", { class: "date" }, `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} · ${when}`);
   }
 
+  const mode = data.viewer_is_owner ? "owner" : store.get(modeKey);
+  const shopping = mode === "shopping";
+
   const cards = items.map(it => {
     const pic = el("div", { class: "pic" }, ICONS[it.category] || "🎁");
     thumb(it.thumb, pic);
     const url = safeURL(it.product_url);
     const specs = [it.size && `Size ${it.size}`, it.color_name].filter(Boolean).join(" · ");
-    return el("div", { class: "item" + (it.purchased ? " purchased" : "") },
+    const taken = shopping && it.reserved && !it.mine;
+    let reserveRow = null;
+    if (shopping && !it.purchased) {
+      if (it.mine) {
+        const bought = el("button", { class: "btn ghost" }, it.bought ? "Not bought yet" : "I bought it");
+        bought.onclick = () => act(bought, "set_reservation_bought", { p_item: it.id, p_bought: !it.bought });
+        const undo = el("button", { class: "linkish" }, "Undo");
+        undo.onclick = () => act(undo, "unreserve_item", { p_item: it.id });
+        reserveRow = el("div", { class: "go" },
+          el("div", { class: "mine" }, it.bought ? "✓ You bought this" : "✓ Reserved by you"),
+          el("div", { class: "row" }, bought, undo));
+      } else if (!it.reserved) {
+        const b = el("button", { class: "btn ghost" }, "Reserve");
+        b.onclick = () => reserve(b, it);
+        reserveRow = el("div", { class: "go" }, b);
+      }
+    }
+    return el("div", { class: "item" + (it.purchased ? " purchased" : "") + (taken ? " taken" : "") },
       it.rank ? el("span", { class: "rank" }, `#${it.rank}`) : null,
       it.purchased ? el("span", { class: "got" }, "Got it") : null,
+      !it.purchased && taken ? el("span", { class: "taken-tag" }, `Reserved by ${it.reserved_by || "someone"}`) : null,
       pic,
       el("div", { class: "body" },
         el("div", { class: "name" }, it.title || "Untitled"),
         el("div", { class: "price" }, money(it.price)),
         el("div", { class: "meta" }, [it.store, specs].filter(Boolean).join(" · ")),
         it.notes ? el("div", { class: "note" }, it.notes) : null,
-        url ? el("div", { class: "go" }, el("a", { class: "btn", href: url, target: "_blank", rel: "noopener noreferrer nofollow" }, "View at store")) : null
+        url ? el("div", { class: "go" }, el("a", { class: "btn", href: url, target: "_blank", rel: "noopener noreferrer nofollow" }, "View at store")) : null,
+        reserveRow
       ));
   });
+
+  let shopBar = null;
+  if (!data.viewer_is_owner && items.some(i => !i.purchased)) {
+    if (!mode) {
+      const yes = el("button", { class: "btn" }, `I'm shopping for ${who.split(/\s+/)[0]}`);
+      yes.onclick = () => { store.set(modeKey, "shopping"); show(current); };
+      const mine = el("button", { class: "linkish" }, "This is my list");
+      mine.onclick = () => { store.set(modeKey, "owner"); show(current); };
+      shopBar = el("div", { class: "shop" },
+        el("p", {}, "Buying a gift? See what's already taken and reserve something, so nobody doubles up."), yes, mine);
+    } else {
+      const reset = el("button", { class: "linkish" }, shopping ? "Hide reservations" : "Shopping for them? Show reservations");
+      reset.onclick = () => { store.set(modeKey, shopping ? "owner" : "shopping"); show(current); };
+      const n = items.filter(i => i.reserved && !i.purchased).length;
+      const open = items.filter(i => !i.purchased).length;
+      shopBar = el("div", { class: "shop" },
+        el("p", {}, shopping ? `${n} of ${open} reserved. The list's owner never sees which.` : "Reservations are hidden, so there are no surprises spoiled."),
+        reset);
+    }
+  }
 
   const total = items.filter(i => !i.purchased).reduce((s, i) => s + Number(i.price || 0), 0);
 
@@ -142,6 +256,7 @@ function show(data) {
       el("div", {}, el("h1", {}, list.name), el("div", { class: "sub" }, `by ${who}${owner?.handle ? " (@" + owner.handle + ")" : ""} · ${items.length} item${items.length === 1 ? "" : "s"}`))),
     dateLine,
     list.description ? el("p", { class: "desc" }, list.description) : null,
+    shopBar,
     el("div", { class: "appbar" },
       el("a", { class: "btn", href: `mywish://list/${token}` }, "Open in the MyWish app"),
       el("a", { class: "btn ghost", href: "./" }, "Get MyWish")),
@@ -150,7 +265,7 @@ function show(data) {
   );
 }
 
-async function load() {
+async function load(quiet) {
   if (!/^[a-z0-9]{16,40}$/.test(token)) {
     app.replaceChildren(el("p", { class: "center" }, "This link isn't complete. Ask for the link again."));
     return;
@@ -159,16 +274,18 @@ async function load() {
     const r = await fetch(`${SUPABASE}/rest/v1/rpc/shared_list`, {
       method: "POST",
       headers: { apikey: KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ p_token: token })
+      body: JSON.stringify({ p_token: token, p_key: browserKey() })
     });
     const data = r.ok ? await r.json() : null;
     if (!data) {
       app.replaceChildren(el("p", { class: "center" }, "This list isn't available. It may have been deleted, or the link changed."));
       return;
     }
+    current = data;
     show(data);
   } catch {
-    app.replaceChildren(el("p", { class: "center" }, "Couldn't load the list. Check your connection and try again."));
+    if (quiet) toast("Couldn't refresh the list. Check your connection.");
+    else app.replaceChildren(el("p", { class: "center" }, "Couldn't load the list. Check your connection and try again."));
   }
 }
 load();
