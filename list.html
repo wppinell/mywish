@@ -43,6 +43,12 @@
   .mine { font-size: 14px; font-weight: 600; color: var(--accent); }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .btn:disabled { opacity: .5; }
+  .gg { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  .gg .bar { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .gg .bar i { display: block; height: 100%; background: var(--accent); }
+  .gg .who { display: flex; justify-content: space-between; color: var(--muted); }
+  .gg .who.me { color: var(--ink); font-weight: 600; }
+  .gg .small { color: var(--muted); font-size: 13px; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2b2320; color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 15px; max-width: 90vw; z-index: 9; }
 </style>
 </head>
@@ -117,6 +123,45 @@ function reserve(button, item) {
   if (!name) return;
   store.set("mywish.name", name);
   act(button, "reserve_item", { p_item: item.id, p_name: name });
+}
+
+function chipIn(button, item, current) {
+  const raw = prompt(current ? `Your pledge is ${money(current)}. New amount (0 takes it back):` : "How much do you want to chip in?", current ? String(current) : "");
+  if (raw == null) return;
+  const amount = Math.round(parseFloat(raw.replace(",", ".").replace(/[^0-9.]/g, "")) * 100) / 100;
+  if (!(amount >= 0) || amount > 100000) { toast("Please enter an amount up to 100,000."); return; }
+  if (amount === 0 && !current) return;
+  let name = store.get("mywish.name") || "";
+  if (amount > 0) {
+    name = (prompt("Your name, so others know who chipped in:", name) || "").trim().slice(0, 60);
+    if (!name) return;
+    store.set("mywish.name", name);
+  }
+  act(button, "pledge_item", { p_item: item.id, p_amount: amount, p_name: name || null });
+}
+
+// Group gift box. Friends see who pledged what; the owner sees only the total.
+function groupGift(it, friend) {
+  const goal = Number(it.group_goal || 0), sum = Number(it.pledged || 0);
+  const pct = goal > 0 ? Math.min(100, sum / goal * 100) : 0;
+  const box = el("div", { class: "gg" },
+    el("div", {}, el("strong", {}, "🎁 Group gift: "), `${money(sum)} of ${money(goal)} pledged`),
+    el("div", { class: "bar" }, el("i", { style: `width:${pct}%` })));
+  if (!friend) {
+    box.append(el("div", { class: "small" }, it.pledgers ? `${it.pledgers} ${it.pledgers === 1 ? "person is" : "people are"} chipping in.` : "Nobody has chipped in yet."));
+    return box;
+  }
+  const pledges = it.pledges || [];
+  const mine = pledges.find(p => p.mine);
+  for (const p of pledges) box.append(el("div", { class: "who" + (p.mine ? " me" : "") }, el("span", {}, p.mine ? "You" : p.name), el("span", {}, money(p.amount))));
+  if (sum < goal || mine) {
+    const b = el("button", { class: "btn ghost" }, mine ? "Change my pledge" : "Chip in");
+    b.onclick = () => chipIn(b, it, mine ? Number(mine.amount) : 0);
+    box.append(b);
+  }
+  if (goal > 0 && sum >= goal) box.append(el("div", {}, "Fully funded! 🎉"));
+  box.append(el("div", { class: "small" }, "A pledge is a promise, not a payment. Agree together who buys it, then settle up."));
+  return box;
 }
 
 function el(tag, attrs = {}, ...kids) {
@@ -199,7 +244,9 @@ function show(data) {
     const specs = [it.size && `Size ${it.size}`, it.color_name].filter(Boolean).join(" · ");
     const taken = shopping && it.reserved && !it.mine;
     let reserveRow = null;
-    if (shopping && !it.purchased) {
+    if (it.group_gift && !it.purchased) {
+      reserveRow = groupGift(it, !data.viewer_is_owner && mode !== "owner");
+    } else if (shopping && !it.purchased) {
       if (it.mine) {
         const bought = el("button", { class: "btn ghost" }, it.bought ? "Not bought yet" : "I bought it");
         bought.onclick = () => act(bought, "set_reservation_bought", { p_item: it.id, p_bought: !it.bought });
@@ -253,7 +300,7 @@ function show(data) {
 
   const total = items.filter(i => !i.purchased).reduce((s, i) => s + Number(i.price || 0), 0);
 
-  app.replaceChildren(
+  app.replaceChildren(...[
     cover,
     el("div", { class: "title" }, avatar,
       el("div", {}, el("h1", {}, list.name), el("div", { class: "sub" }, `by ${who}${owner?.handle ? " (@" + owner.handle + ")" : ""} · ${items.length} item${items.length === 1 ? "" : "s"}`))),
@@ -265,7 +312,7 @@ function show(data) {
       el("a", { class: "btn ghost", href: "./" }, "Get MyWish")),
     items.length ? el("div", { class: "items" }, cards) : el("p", { class: "center" }, "Nothing on this list yet."),
     items.length ? el("p", { class: "total" }, `${money(total)} in all`) : null
-  );
+  ].filter(Boolean));
 }
 
 async function load(quiet) {
