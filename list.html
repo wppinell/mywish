@@ -190,6 +190,7 @@ function show(data) {
 
   const mode = data.viewer_is_owner ? "owner" : store.get(modeKey);
   const shopping = mode === "shopping";
+  const canReserve = data.reserve_allowed !== false;
 
   const cards = items.map(it => {
     const pic = el("div", { class: "pic" }, ICONS[it.category] || "🎁");
@@ -207,7 +208,7 @@ function show(data) {
         reserveRow = el("div", { class: "go" },
           el("div", { class: "mine" }, it.bought ? "✓ You bought this" : "✓ Reserved by you"),
           el("div", { class: "row" }, bought, undo));
-      } else if (!it.reserved) {
+      } else if (!it.reserved && canReserve) {
         const b = el("button", { class: "btn ghost" }, "Reserve");
         b.onclick = () => reserve(b, it);
         reserveRow = el("div", { class: "go" }, b);
@@ -229,7 +230,9 @@ function show(data) {
   });
 
   let shopBar = null;
-  if (!data.viewer_is_owner && items.some(i => !i.purchased)) {
+  if (!data.viewer_is_owner && !canReserve) {
+    shopBar = el("div", { class: "shop" }, el("p", {}, `${who.split(/\s+/)[0]} isn't taking reservations on this list.`));
+  } else if (!data.viewer_is_owner && items.some(i => !i.purchased)) {
     if (!mode) {
       const yes = el("button", { class: "btn" }, `I'm shopping for ${who.split(/\s+/)[0]}`);
       yes.onclick = () => { store.set(modeKey, "shopping"); show(current); };
