@@ -49,11 +49,17 @@
   .gg .who { display: flex; justify-content: space-between; color: var(--muted); }
   .gg .who.me { color: var(--ink); font-weight: 600; }
   .gg .small { color: var(--muted); font-size: 13px; }
+  .getapp { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; margin: -32px -22px 22px; padding: 12px 22px; background: #d9767c; color: #fff; }
+  .getapp .icon { width: 40px; height: 40px; border-radius: 10px; background: #fff; color: #d9767c; display: flex; align-items: center; justify-content: center; font-size: 22px; flex: none; }
+  .getapp p { margin: 0; flex: 1; color: #fff; font-size: 14px; line-height: 1.35; }
+  .getapp strong { display: block; font-size: 15px; }
+  .getapp a { background: #fff; color: #d9767c; text-decoration: none; font-weight: 700; font-size: 14px; padding: 8px 14px; border-radius: 999px; flex: none; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2b2320; color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 15px; max-width: 90vw; z-index: 9; }
 </style>
 </head>
 <body>
 <main>
+<div class="getapp"><div class="icon">🎁</div><p><strong>Get the MyWish app</strong>Make your own wish list and share it with friends.</p><a href="./">Get app</a></div>
 <header><a class="brand" href="./">MyWish</a><nav><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav></header>
 <div id="app"><p class="center">Loading the list…</p></div>
 <footer>Made with MyWish · <a href="./">Get the app</a> · <a href="privacy.html">Privacy</a></footer>
@@ -222,7 +228,7 @@ function show(data) {
 
   const who = owner?.name || "Someone";
   const initials = who.split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
-  const avatar = el("div", { class: "avatar", style: `background:${hex(owner?.color_hex) || "#c8553d"}` }, initials);
+  const avatar = el("div", { class: "avatar", style: `background:${hex(owner?.color_hex) || "#d9767c"}` }, initials);
 
   let dateLine = null;
   if (list.event_date) {
@@ -308,8 +314,8 @@ function show(data) {
     list.description ? el("p", { class: "desc" }, list.description) : null,
     shopBar,
     el("div", { class: "appbar" },
-      el("a", { class: "btn", href: `mywish://list/${token}` }, "Open in the MyWish app"),
-      el("a", { class: "btn ghost", href: "./" }, "Get MyWish")),
+      el("a", { class: "btn", href: "./" }, "Get the MyWish app"),
+      el("a", { class: "btn ghost", href: `mywish://list/${token}` }, "Have the app? Open it")),
     items.length ? el("div", { class: "items" }, cards) : el("p", { class: "center" }, "Nothing on this list yet."),
     items.length ? el("p", { class: "total" }, `${money(total)} in all`) : null
   ].filter(Boolean));
