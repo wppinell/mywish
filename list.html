@@ -170,6 +170,23 @@ function groupGift(it, friend) {
   return box;
 }
 
+// "View at store". A shopper who hasn't said they're shopping yet is switched to shopping first, so a
+// gift someone already reserved is never opened to buy twice. The list's owner can still look.
+function storeLink(it, url, mode) {
+  const a = el("a", { class: "btn", href: url, target: "_blank", rel: "noopener noreferrer nofollow" }, "View at store");
+  if (!mode && !current.viewer_is_owner) {
+    a.onclick = e => {
+      store.set(modeKey, "shopping");
+      show(current);
+      if (it.reserved && !it.mine) {
+        e.preventDefault();
+        toast("Someone already reserved this gift. Pick another one.");
+      }
+    };
+  }
+  return a;
+}
+
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -277,7 +294,8 @@ function show(data) {
         el("div", { class: "price" }, money(it.price)),
         el("div", { class: "meta" }, [it.store, specs].filter(Boolean).join(" · ")),
         it.notes ? el("div", { class: "note" }, it.notes) : null,
-        url ? el("div", { class: "go" }, el("a", { class: "btn", href: url, target: "_blank", rel: "noopener noreferrer nofollow" }, "View at store")) : null,
+        url && !taken ? el("div", { class: "go" }, storeLink(it, url, mode)) : null,
+        taken ? el("div", { class: "meta" }, "Someone is already getting this. Pick another gift.") : null,
         reserveRow
       ));
   });
