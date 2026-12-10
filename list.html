@@ -277,6 +277,8 @@ function show(data) {
         undo.onclick = () => act(undo, "unreserve_item", { p_item: it.id });
         reserveRow = el("div", { class: "go" },
           el("div", { class: "mine" }, it.bought ? "✓ You bought this" : "✓ Reserved by you"),
+          !it.bought && it.held_until ? el("div", { class: "meta" },
+            `Held for you until ${new Date(it.held_until + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Tap “I bought it” once you buy it, or it's freed for others.`) : null,
           el("div", { class: "row" }, bought, undo));
       } else if (!it.reserved && canReserve) {
         const b = el("button", { class: "btn ghost" }, "Reserve");
