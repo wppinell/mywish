@@ -209,8 +209,8 @@ function show(data) {
   const { list, owner, items } = data;
   document.title = `${list.name} · MyWish`;
 
-  // The list's own colors.
-  const bg = hex(list.background_hex), accent = hex(list.color_hex);
+  // Always MyWish pink (the list's own colors are not used on the web page).
+  const bg = null, accent = "#d9767c";
   const root = document.documentElement.style;
   if (bg) {
     root.setProperty("--bg", bg);
