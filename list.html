@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<title>A MyWish list</title>
+<title>A MyWishlyst list</title>
 <link rel="stylesheet" href="style.css">
 <style>
   body { transition: background .2s; }
@@ -59,14 +59,14 @@
 </head>
 <body>
 <main>
-<div class="getapp"><div class="icon">🎁</div><p><strong>Get the MyWish app</strong>Make your own wish list and share it with friends.</p><a href="./">Get app</a></div>
-<header><a class="brand" href="./">MyWish</a><nav><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav></header>
+<div class="getapp"><div class="icon">🎁</div><p><strong>Get the MyWishlyst app</strong>Make your own wish list and share it with friends.</p><a href="./">Get app</a></div>
+<header><a class="brand" href="./">MyWishlyst</a><nav><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav></header>
 <div id="app"><p class="center">Loading the list…</p></div>
-<footer>Made with MyWish · <a href="./">Get the app</a> · <a href="privacy.html">Privacy</a></footer>
+<footer>Made with MyWishlyst · <a href="./">Get the app</a> · <a href="privacy.html">Privacy</a></footer>
 </main>
 
 <script>
-// A shared MyWish list. The link's code (?t=...) is the only key: without it, nothing can be seen.
+// A shared MyWishlyst list. The link's code (?t=...) is the only key: without it, nothing can be seen.
 const SUPABASE = "https://vynzqoxrlduxsybsrido.supabase.co";
 const KEY = "sb_publishable_lFg8wvD7EpFn4XrVabBQ5w_ETK74xM0"; // public key, safe to include in a web page
 const ICONS = { Home: "🏠", Fashion: "👗", Beauty: "💄", Tech: "🎧", Travel: "✈️" };
@@ -224,9 +224,9 @@ function lightOrDark(bg) {
 
 function show(data) {
   const { list, owner, items } = data;
-  document.title = `${list.name} · MyWish`;
+  document.title = `${list.name} · MyWishlyst`;
 
-  // Always MyWish pink (the list's own colors are not used on the web page).
+  // Always MyWishlyst pink (the list's own colors are not used on the web page).
   const bg = null, accent = "#d9767c";
   const root = document.documentElement.style;
   if (bg) {
@@ -334,7 +334,7 @@ function show(data) {
     list.description ? el("p", { class: "desc" }, list.description) : null,
     shopBar,
     el("div", { class: "appbar" },
-      el("a", { class: "btn", href: "./" }, "Get the MyWish app"),
+      el("a", { class: "btn", href: "./" }, "Get the MyWishlyst app"),
       el("a", { class: "btn ghost", href: `mywish://list/${token}` }, "Have the app? Open it")),
     items.length ? el("div", { class: "items" }, cards) : el("p", { class: "center" }, "Nothing on this list yet."),
     items.length ? el("p", { class: "total" }, `${money(total)} in all`) : null
